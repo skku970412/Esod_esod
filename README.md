@@ -1,74 +1,31 @@
-# ESOD Quickstart (Root Workspace)
+# ESOD · 고해상도 드론 영상의 미소 객체 검출
 
-이 문서는 `/home/work/llama_young/esod_sizak` 루트 디렉터리에서 ESOD 관련 스크립트를 실행할 때 필요한 최소한의 정보만 정리했습니다. 세부 실험 가이드와 코드 설명은 하위 디렉터리 `esod/README.md`를 참고하세요.
+[ESOD 논문](https://arxiv.org/abs/2407.16424)의 구현을 바탕으로 VisDrone에서 검출 모델과 입력 해상도를 바꾸며 평가하는 실험입니다. 모델 구현은 [esod/](esod/), 환경과 벤치마크 실행 스크립트는 저장소 루트에 있습니다.
 
-## 1. 기본 환경 준비
+## 환경부터 확인하기
 
-```bash
-cd /home/work/llama_young/esod_sizak
-python3 -m venv .venv --without-pip
-./.venv/bin/python get-pip.py
+[기존 환경 보고서](report.md)에는 Python 3.10, CPU용 PyTorch 2.2.1에서 모듈 임포트 테스트 2개를 통과한 기록이 있습니다. GPU 추론 성능은 별도 실험으로 확인해야 합니다.
+
+```sh
+python3 -m venv .venv
 source .venv/bin/activate
-pip install --upgrade pip
-pip install -r esod/requirements.txt
-pip install torch==2.2.1+cu121 torchvision==0.17.1+cu121 \
-  --index-url https://download.pytorch.org/whl/cu121
+python -m pip install --extra-index-url https://download.pytorch.org/whl/cpu -r esod/requirements.lock
+cd esod
+PYTEST_DISABLE_PLUGIN_AUTOLOAD=1 python -m pytest tests/test_imports.py -q
 ```
 
-## 2. VisDrone 데이터 연결 및 전처리 (선택)
+[테스트 코드](esod/tests/test_imports.py)는 PyTorch, NumPy, 모델 모듈, OpenCV가 새 프로세스에서 로딩되는지 확인합니다. CUDA를 사용하는 경우 [환경 안내](esod/README.md)를 참고해 별도의 GPU 환경을 준비하세요.
 
-```bash
-cd /home/work/llama_young/esod_sizak/esod
-ln -sfn /home/work/llama_young/VisDrone VisDrone
+## VisDrone 검증 세트 평가
 
-# SAM 기반 GT가 필요할 때 (val 세트 기준)
-../prepare_val_with_sam.sh
+1. [데이터 설정](esod/data/visdrone.yaml)의 `VisDrone/split/val.txt`가 실제 이미지 목록을 가리키는지 확인합니다.
+2. 사용할 체크포인트를 준비합니다. 아래 예시는 저장소 루트에 `esod_yolov5m.pt`를 둔 경우입니다.
+3. GPU 환경의 `esod/` 디렉터리에서 실행합니다.
+
+```sh
+python test.py --weights ../esod_yolov5m.pt --data data/visdrone.yaml --img-size 1536 --batch-size 8 --device 0 --task val --save-txt --project runs/test --name visdrone_esod
 ```
 
-train+val 전체를 새로 만들고 싶으면 압축을 새로 풀어 동일 스크립트를 적용하세요.
+[전처리](prepare_val_with_sam.sh) · [YOLOv5 비교](compare_yolov5m.sh) · [전체 벤치마크](run_all_benchmarks.sh)
 
-## 3. 루트에서 바로 실행 가능한 스크립트
-
-| 스크립트 | 설명 | 결과/로그 |
-| --- | --- | --- |
-| `quick_run.sh` | venv + 의존성 설치 → VisDrone 링크 → (선택) SAM 전처리 → 10장 추론 | `esod/runs/detect/visdrone_val10/` |
-| `run_esod_yolov5_eval.sh` | ESOD YOLOv5m @1536 전체 val 평가 | `esod/runs/test/visdrone_full_esod_yolov5m/metrics.log` |
-| `run_metrics_full.sh` | ESOD YOLOv8m @1536 평가 | `esod/runs/test/visdrone_full_esodv8m/` |
-| `run_metrics_full_sam.sh` | SAM 전처리 데이터를 이용한 ESOD YOLOv8m 평가 | `esod/runs/test/visdrone_full_esodv8m_sam/` |
-| `run_metrics_full_yolov5.sh` | COCO YOLOv5 baseline 평가 (VisDrone fine-tuning 필요) | `esod/runs/test/visdrone_full_yolov5m_base/` |
-| `run_metrics_full_yolov8_baseline.sh` | Ultralytics YOLOv8 baseline 평가 | `esod/runs/test/visdrone_full_yolov8_baseline/` |
-| `run_metrics_full_yolov8_ultra.sh` | Ultralytics CLI 기반 YOLOv8 baseline 평가 | `esod/runs/ultra/visdrone_full_yolov8_baseline/` |
-| `run_all_benchmarks.sh` | ESOD YOLOv5/YOLOv8 (1536 & 1920) 일괄 실행 | `esod/runs/benchmark/` |
-| `compare_yolov5m.sh` | ESOD YOLOv5m vs COCO YOLOv5m 비교 (클래스 불일치 주의) | `esod/runs/test/visdrone_full_yolov5m_*` |
-
-각 스크립트는 내부에서 venv 활성화를 호출하거나 가정하고 있으며, `tee`를 이용해 로그를 `metrics.log`로 저장합니다.
-
-## 4. 수동 실행 예시
-
-```bash
-cd /home/work/llama_young/esod_sizak/esod
-source ../.venv/bin/activate
-
-# ESOD YOLOv5m @1536
-python test.py --weights ../esod_yolov5m.pt --data data/visdrone.yaml \
-  --img-size 1536 --batch-size 8 --device 0 \
-  --task val --save-txt --project runs/test \
-  --name visdrone_full_esod_yolov5m --exist-ok \
-  | tee runs/test/visdrone_full_esod_yolov5m/metrics.log
-
-# ESOD YOLOv8m @1920 (1.25×)
-python test.py --weights ../esod_yolov8m.pt --data data/visdrone.yaml \
-  --img-size 1920 --batch-size 4 --device 0 \
-  --task val --save-txt --project runs/test \
-  --name visdrone_full_esod_yolov8m_1920 --exist-ok \
-  | tee runs/test/visdrone_full_esod_yolov8m_1920/metrics.log
-```
-
-## 5. 참고 사항
-
-- COCO 사전학습 가중치(`yolov5m.pt`, `yolov8m.pt`)는 VisDrone 10클래스와 라벨 구조가 다릅니다. 논문 수준 비교를 위해서는 VisDrone 데이터로 별도 fine-tuning이 필요합니다.
-- SAM 기반 전처리는 24 GB GPU 기준 val 548장을 처리하는 데 약 3분 정도 걸립니다. train까지 포함하면 그 몇 배의 시간이 필요합니다.
-
----
-
-세부 파이프라인과 추가 실험 명령은 `esod/README.md`를 참고하세요.
+루트 스크립트 일부는 작성 당시의 절대 경로를 사용합니다. 실행 전에 `ROOT`와 가중치 경로를 확인하세요. COCO 가중치와 VisDrone 학습 가중치는 클래스 구성이 달라서 비교표에 훈련 데이터와 입력 크기를 함께 기록해야 합니다.
